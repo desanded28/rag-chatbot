@@ -19,6 +19,7 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-3.5-turbo")
 
 def build_prompt(question: str, chunks: list[dict]) -> str:
     """Build the RAG prompt with retrieved context."""
+    # join chunks with separators so the LLM can tell them apart
     context = "\n\n---\n\n".join(
         f"[Source: {c['metadata'].get('source', '?')}, Page {c['metadata'].get('page', '?')}]\n{c['text']}"
         for c in chunks
@@ -38,6 +39,7 @@ ANSWER:"""
 
 async def generate_with_ollama(prompt: str) -> tuple[str, str]:
     """Generate answer using local Ollama."""
+    # 60s timeout because local models can be slow on first load
     async with httpx.AsyncClient(timeout=60) as client:
         resp = await client.post(
             f"{OLLAMA_URL}/api/generate",
@@ -57,7 +59,7 @@ async def generate_with_openai(prompt: str) -> tuple[str, str]:
             json={
                 "model": OPENAI_MODEL,
                 "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.3,
+                "temperature": 0.3,  # keep it factual, less creative
                 "max_tokens": 1000,
             },
         )
@@ -86,13 +88,13 @@ async def generate_answer(question: str, chunks: list[dict]) -> tuple[str, str]:
     """Try Ollama first, then OpenAI, then fallback."""
     prompt = build_prompt(question, chunks)
 
-    # Try Ollama (free, local)
+    # try ollama first since it's free and local
     try:
         return await generate_with_ollama(prompt)
     except Exception:
-        pass
+        pass  # ollama probably not running, try the next option
 
-    # Try OpenAI-compatible API
+    # fall back to openai-compatible API if a key is set
     if OPENAI_API_KEY:
         try:
             return await generate_with_openai(prompt)

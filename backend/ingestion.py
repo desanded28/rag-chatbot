@@ -9,11 +9,11 @@ from PyPDF2 import PdfReader
 from sentence_transformers import SentenceTransformer
 from vector_store import store
 
-# Local embedding model (downloads once, ~90MB, runs on CPU)
+# downloads on first run (~90MB), then cached — no API key needed
 EMBED_MODEL = SentenceTransformer("all-MiniLM-L6-v2")
 
-CHUNK_SIZE = 500       # characters per chunk
-CHUNK_OVERLAP = 100    # overlap between chunks
+CHUNK_SIZE = 500       # characters per chunk — sweet spot between context and granularity
+CHUNK_OVERLAP = 100    # overlap so we don't split a sentence right in the middle
 
 
 def extract_text_from_pdf(pdf_bytes: bytes) -> list[dict]:
@@ -62,9 +62,11 @@ def ingest_pdf(pdf_bytes: bytes, filename: str) -> dict:
 
     # Generate embeddings
     texts = [c["text"] for c in all_chunks]
+    # batch encode is way faster than one-by-one
     embeddings = EMBED_MODEL.encode(texts).tolist()
 
     # Store in vector store
+    # deterministic IDs so re-uploading the same PDF upserts instead of duplicating
     ids = [
         hashlib.md5(f"{filename}:{i}:{c['text'][:50]}".encode()).hexdigest()
         for i, c in enumerate(all_chunks)
@@ -91,6 +93,7 @@ def get_collection_stats() -> dict:
         count = store.count()
         if count > 0:
             metadatas = store.get_all_metadatas()
+            # dedupe by filename to get unique document count
             sources = set()
             for m in metadatas:
                 sources.add(m.get("source", "unknown"))

@@ -51,6 +51,7 @@ async def upload_pdf(file: UploadFile = File(...)):
         raise HTTPException(400, "Only PDF files are supported")
 
     content = await file.read()
+    # read the whole thing into memory — not ideal but PDFs aren't usually huge
     if len(content) > 20 * 1024 * 1024:  # 20MB limit
         raise HTTPException(400, "File too large (max 20MB)")
 
@@ -67,6 +68,7 @@ async def chat(req: ChatRequest):
     # Retrieve relevant document chunks
     chunks = query_documents(req.question, top_k=req.top_k)
 
+    # no chunks = nothing indexed yet, bail early instead of hitting the LLM
     if not chunks:
         return ChatResponse(
             answer="I don't have any documents to answer from. Please upload a PDF first.",
@@ -77,6 +79,7 @@ async def chat(req: ChatRequest):
     # Generate answer using LLM
     answer, model = await generate_answer(req.question, chunks)
 
+    # truncate source text for the response — full chunks can be pretty long
     sources = [
         {
             "text": c["text"][:200] + "..." if len(c["text"]) > 200 else c["text"],

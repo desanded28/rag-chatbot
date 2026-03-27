@@ -33,7 +33,7 @@ class VectorStore:
                 self._metadatas = data.get("metadatas", [])
                 self._ids = data.get("ids", [])
             except Exception:
-                # Corrupted file — start fresh
+                # pickle file is probably corrupted — just start over
                 self._documents = []
                 self._embeddings = []
                 self._metadatas = []
@@ -64,7 +64,7 @@ class VectorStore:
 
         for i, doc_id in enumerate(ids):
             if doc_id in self._ids:
-                # Upsert: replace existing
+                # same ID means same chunk — overwrite instead of duplicating
                 idx = self._ids.index(doc_id)
                 self._documents[idx] = documents[i]
                 self._embeddings[idx] = embeddings[i]
@@ -94,14 +94,15 @@ class VectorStore:
         query_norm = np.linalg.norm(query_vec)
         stored_norms = np.linalg.norm(stored, axis=1)
 
-        # Avoid division by zero
+        # zero-vector query is nonsense, bail
         if query_norm == 0:
             return []
+        # replace zero norms with 1 to avoid div-by-zero — those docs just won't match
         safe_norms = np.where(stored_norms == 0, 1.0, stored_norms)
 
         similarities = stored @ query_vec / (safe_norms * query_norm)
 
-        # Get top_k indices
+        # argsort gives ascending, so reverse to get highest similarity first
         k = min(top_k, len(similarities))
         top_indices = np.argsort(similarities)[::-1][:k]
 
@@ -134,6 +135,6 @@ class VectorStore:
             os.remove(self.file_path)
 
 
-# Module-level singleton so all imports share one instance
+# singleton so ingestion and retrieval use the same in-memory store
 _default_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vector_db")
 store = VectorStore(storage_path=_default_path)
